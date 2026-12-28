@@ -104,6 +104,10 @@
                   --replace-fail '#!/bin/sh' '#!${pkgs.runtimeShell}'
                 substituteInPlace crates/ratspace/tests/{headless,sessions}.rs \
                   --replace-fail '"/bin/sh"' '"${pkgs.runtimeShell}"'
+                # The remote install test uses an isolated PATH and executable script fixtures.
+                substituteInPlace crates/ratspace/src/session/discovery.rs \
+                  --replace-fail '"/bin/sh"' '"${pkgs.runtimeShell}"' \
+                  --replace-fail '"/bin/{tool}"' '"${pkgs.coreutils}/bin/{tool}"'
               '';
               preCheck = ''
                 # Integration tests run the unpatched Cargo binary.

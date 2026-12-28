@@ -179,14 +179,16 @@ mod tests {
     #[test]
     fn install_checks_the_transfer_and_the_executable_and_never_overwrites() {
         let home = tempfile::tempdir().unwrap();
+        let sh_path = "/bin/sh";
         // Keep a system-wide Ratspace installation out of this fake SSH host.
-        for tool in ["sh", "mkdir", "mktemp", "rm", "cat", "wc", "chmod", "ln"] {
+        std::os::unix::fs::symlink(sh_path, home.path().join("sh")).unwrap();
+        for tool in ["mkdir", "mktemp", "rm", "cat", "wc", "chmod", "ln"] {
             std::os::unix::fs::symlink(format!("/bin/{tool}"), home.path().join(tool)).unwrap();
         }
         let file = home.path().join("upload");
         let target = home.path().join(".local/bin/ratspace");
         let shell = |command: &str| {
-            let mut sh = Command::new("/bin/sh");
+            let mut sh = Command::new(sh_path);
             sh.env_clear()
                 .env("HOME", home.path())
                 .env("PATH", home.path())
@@ -205,16 +207,20 @@ mod tests {
                 .output()
                 .unwrap()
                 .status
-                .success()
         };
-        let binary = b"#!/bin/sh\nif [ \"$*\" = '--json session list' ]; then echo '[{\"name\":\"work\"}]'; fi\n";
+        let binary = format!(
+            "#!{sh_path}\nif [ \"$*\" = '--json session list' ]; then echo '[{{\"name\":\"work\"}}]'; fi\n"
+        );
+        let binary = binary.as_bytes();
+        let invalid = format!("#!{sh_path}\nexit 1\n");
+        let replacement = format!("#!{sh_path}\nexit 0\n");
         assert!(probe().is_none());
-        assert!(!upload(binary, binary.len() + 1));
-        assert!(!upload(b"#!/bin/false\n", 13));
+        assert!(!upload(binary, binary.len() + 1).success());
+        assert!(!upload(invalid.as_bytes(), invalid.len()).success());
         assert!(!target.exists());
-        assert!(upload(binary, binary.len()));
+        assert!(upload(binary, binary.len()).success());
         assert_eq!(probe(), Some(json!(["work"])));
-        assert!(!upload(b"#!/bin/true\n", 12));
+        assert!(!upload(replacement.as_bytes(), replacement.len()).success());
         assert_eq!(fs::read(target).unwrap(), binary);
         assert_eq!(
             fs::read_dir(home.path().join(".local/bin"))
